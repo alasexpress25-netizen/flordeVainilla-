@@ -19,6 +19,7 @@
   <title>Flor de Baunilha — Confeitaria Artesanal | Imbituba - SC</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
   <style>
     :root {
       --bg: #FAF6F0;
@@ -125,7 +126,7 @@
     .info-btn {
       display: inline-flex; align-items: center; gap: 6px; border: 0; cursor: pointer;
       background: var(--green); color: #fff; font-weight: 700; font-size: .9rem;
-      padding: 10px 16px; border-radius: 999px; font-family: inherit;
+      padding: 9px 16px; border-radius: 999px; font-family: inherit;
       box-shadow: 0 2px 6px rgba(0,0,0,.18); white-space: nowrap;
     }
     .info-btn:hover { filter: brightness(1.05); }
@@ -175,7 +176,7 @@
       box-shadow: 0 -4px 14px rgba(0,0,0,0.18); z-index: 100;
     }
     .wa-btn {
-      background: var(--green); color: #FFF; border: none; padding: 10px 16px;
+      background: var(--green); color: #FFF; border: none; padding: 9px 16px;
       border-radius: 24px; font-weight: 700; font-size: 0.92rem; cursor: pointer;
     }
     footer { text-align: center; padding: 24px 16px; font-size: 0.82rem; color: var(--brown-light); }
@@ -413,7 +414,26 @@
     <div style="font-size: 0.78rem; opacity: 0.9;" id="cart-count">0 itens</div>
     <div style="font-size: 1.15rem; font-weight: 700;" id="cart-total">R$ 0,00</div>
   </div>
-  <button type="button" class="wa-btn" onclick="sendWhatsAppOrder()" data-pt="📲 Enviar Pedido no WhatsApp" data-es="📲 Enviar Pedido por WhatsApp">📲 Enviar Pedido no WhatsApp</button>
+  <div style="display:flex; flex-direction:column; gap:6px;">
+    <button type="button" class="wa-btn" style="background:#32bcad;" onclick="payWithPix()" data-pt="⚡ Pagar com Pix" data-es="⚡ Pagar con Pix">⚡ Pagar com Pix</button>
+    <button type="button" class="wa-btn" id="mp-btn" style="background:#009ee3;" onclick="payWithMercadoPago()" data-pt="💳 Pagar com cartão (Mercado Pago)" data-es="💳 Pagar con tarjeta (Mercado Pago)">💳 Pagar com cartão (Mercado Pago)</button>
+    <button type="button" class="wa-btn" onclick="sendWhatsAppOrder()" data-pt="📲 Enviar Pedido no WhatsApp" data-es="📲 Enviar Pedido por WhatsApp">📲 Enviar Pedido no WhatsApp</button>
+  </div>
+</div>
+
+<div class="share-overlay" id="pix-modal" onclick="if(event.target===this) closePix()">
+  <div class="share-card" style="max-width:360px;">
+    <h3 data-pt="⚡ Pagar com Pix" data-es="⚡ Pagar con Pix">⚡ Pagar com Pix</h3>
+    <p class="share-sub" id="pix-amount" style="font-size:1.1rem; font-weight:700; color:var(--brown);"></p>
+    <div id="pix-qr" style="width:230px; max-width:100%; margin:0 auto;"></div>
+    <p class="share-sub" style="margin-top:8px;" data-pt="Escaneie o QR Code ou use o Pix copia e cola no app do seu banco." data-es="Escaneá el QR o usá Pix copia e cola en la app de tu banco.">Escaneie o QR Code ou use o Pix copia e cola no app do seu banco.</p>
+    <div class="share-actions">
+      <button type="button" class="hdr-btn" onclick="copyPix()" id="pix-copy" data-pt="📋 Copiar código Pix" data-es="📋 Copiar código Pix">📋 Copiar código Pix</button>
+      <button type="button" class="hdr-btn wa" onclick="pixPaidSend()" data-pt="✅ Já paguei — enviar pedido no WhatsApp" data-es="✅ Ya pagué — enviar pedido por WhatsApp">✅ Já paguei — enviar pedido no WhatsApp</button>
+      <button type="button" class="hdr-btn" onclick="closePix()" data-pt="Fechar" data-es="Cerrar">Fechar</button>
+    </div>
+    <p class="share-url" data-pt="Depois de pagar, envie o pedido (e o comprovante) pelo WhatsApp para confirmarmos." data-es="Después de pagar, enviá el pedido (y el comprobante) por WhatsApp para confirmar.">Depois de pagar, envie o pedido (e o comprovante) pelo WhatsApp para confirmarmos.</p>
+  </div>
 </div>
 
 <div class="share-overlay" id="share-modal" onclick="if(event.target===this) closeShare()">
@@ -855,6 +875,112 @@
     document.getElementById("cart-count").textContent = totalItems + (currentLang === "pt" ? " itens selecionados" : " ítems seleccionados");
     document.getElementById("cart-total").textContent = formatBRL(totalPrice);
   }
+
+  // --- Pix estático (BR Code) com valor: o dinheiro cai direto na conta Mercado Pago ---
+  const PIX_KEY = "c8ac628d-7211-4ebf-a12b-77a2477c4666";
+  let currentPixCode = "";
+
+  function pixField(id, val) { return id + String(val.length).padStart(2, "0") + val; }
+  function crc16(str) {
+    let crc = 0xFFFF;
+    for (let i = 0; i < str.length; i++) {
+      crc ^= str.charCodeAt(i) << 8;
+      for (let j = 0; j < 8; j++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+    }
+    return crc.toString(16).toUpperCase().padStart(4, "0");
+  }
+  function buildPix(amount) {
+    const payload =
+      pixField("00", "01") +
+      pixField("26", pixField("00", "br.gov.bcb.pix") + pixField("01", PIX_KEY)) +
+      pixField("52", "0000") +
+      pixField("53", "986") +
+      pixField("54", Number(amount).toFixed(2)) +
+      pixField("58", "BR") +
+      pixField("59", "FLOR DE BAUNILHA") +
+      pixField("60", "IMBITUBA") +
+      pixField("62", pixField("05", "***")) +
+      "6304";
+    return payload + crc16(payload);
+  }
+  function cartTotal() {
+    let t = 0;
+    products.forEach(function(p) { t += calcItemTotal(p, cart[p.id] || 0).total; });
+    return t;
+  }
+  function checkOrderFields() {
+    const selected = products.filter(function(p) { return (cart[p.id] || 0) > 0; });
+    if (selected.length === 0) { alert(currentLang === "pt" ? "Selecione pelo menos 1 produto." : "Seleccioná al menos 1 producto."); return false; }
+    if (!document.getElementById("cust-name").value.trim() || !document.getElementById("cust-phone").value.trim()) {
+      alert(currentLang === "pt" ? "Preencha seu Nome e Telefone." : "Completá tu Nombre y Teléfono.");
+      document.getElementById("checkout-section").scrollIntoView({ behavior: "smooth" });
+      return false;
+    }
+    return true;
+  }
+  function payWithPix() {
+    if (!checkOrderFields()) return;
+    const total = cartTotal();
+    currentPixCode = buildPix(total);
+    document.getElementById("pix-amount").textContent = formatBRL(total);
+    const qr = qrcode(0, "M");
+    qr.addData(currentPixCode);
+    qr.make();
+    document.getElementById("pix-qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    document.getElementById("pix-modal").style.display = "flex";
+  }
+  function closePix() { document.getElementById("pix-modal").style.display = "none"; }
+  function copyPix() {
+    const btn = document.getElementById("pix-copy");
+    const done = function() { btn.textContent = currentLang === "pt" ? "✅ Código copiado!" : "✅ ¡Código copiado!"; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(currentPixCode).then(done, function() { prompt("Pix copia e cola:", currentPixCode); });
+    else prompt("Pix copia e cola:", currentPixCode);
+  }
+  function pixPaidSend() {
+    document.getElementById("cust-payment").value = "Pix";
+    closePix();
+    sendWhatsAppOrder();
+  }
+
+  async function payWithMercadoPago() {
+    const selected = products.filter(function(p) { return (cart[p.id] || 0) > 0; });
+    if (selected.length === 0) { alert(currentLang === "pt" ? "Selecione pelo menos 1 produto." : "Seleccioná al menos 1 producto."); return; }
+    const name = document.getElementById("cust-name").value.trim();
+    const phone = document.getElementById("cust-phone").value.trim();
+    const notes = document.getElementById("cust-notes").value.trim();
+    if (!name || !phone) {
+      alert(currentLang === "pt" ? "Preencha seu Nome e Telefone." : "Completá tu Nombre y Teléfono.");
+      document.getElementById("checkout-section").scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    const btn = document.getElementById("mp-btn");
+    btn.disabled = true;
+    try {
+      const res = await fetch(SUPABASE_URL + "/functions/v1/crear-pago", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY },
+        body: JSON.stringify({ name: name, phone: phone, notes: notes, items: selected.map(function(p) { return { id: p.id, qty: cart[p.id] }; }) })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.init_point) throw new Error(data.error || "erro");
+      window.location.href = data.init_point;
+    } catch (e) {
+      alert(currentLang === "pt" ? "Não foi possível iniciar o pagamento. Tente de novo ou envie pelo WhatsApp." : "No se pudo iniciar el pago. Probá de nuevo o enviá por WhatsApp.");
+      btn.disabled = false;
+    }
+  }
+
+  (function showPaymentResult() {
+    const r = new URLSearchParams(location.search).get("pago");
+    if (!r) return;
+    const msg = {
+      ok: "✅ Pagamento aprovado! Recebemos seu pedido. Retire no local.",
+      pendiente: "⏳ Pagamento pendente. Assim que for confirmado, avisaremos pelo WhatsApp.",
+      error: "❌ O pagamento não foi concluído. Você pode tentar de novo."
+    }[r];
+    history.replaceState(null, "", location.pathname);
+    if (msg) setTimeout(function() { alert(msg); }, 300);
+  })();
 
   function sendWhatsAppOrder() {
     const selected = products.filter(function(p) { return (cart[p.id] || 0) > 0; });
