@@ -1,0 +1,15 @@
+project_id = "ebtlnhudnmyqspgbvyyw"
+
+# La key del front es sb_publishable_... (no es un JWT), por eso estas funciones
+# no pueden verificar JWT. La protección la hace cada función con sus secrets.
+[functions.admin-api]
+verify_jwt = false
+
+[functions.listar-pedidos]
+verify_jwt = false
+
+[functions.crear-pago]
+verify_jwt = false
+
+[functions.mp-webhook]
+verify_jwt = false

@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-// Lista los pedidos online para el panel admin. Protegido con el secret PEDIDOS_PIN (no con config.admin_pin,
-// porque esa tabla es de acceso público). Desplegar con verify_jwt=false.
+// Lista los pedidos online para el panel admin. Protegido con los secrets ADMIN_PIN / PEDIDOS_PIN
+// (nunca con la base de datos, que es de acceso público). Desplegar con verify_jwt=false.
 const SITE_URL = "https://flordebaunilha.alastecno.com";
 const cors = {
   "Access-Control-Allow-Origin": SITE_URL,
@@ -22,9 +22,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const { pin } = await req.json();
-    const expected = Deno.env.get("PEDIDOS_PIN");
-    if (!expected) return json({ error: "PEDIDOS_PIN no configurado" }, 500);
-    if (typeof pin !== "string" || !safeEqual(pin, expected)) {
+    const expected = [Deno.env.get("ADMIN_PIN"), Deno.env.get("PEDIDOS_PIN")].filter((v): v is string => !!v);
+    if (!expected.length) return json({ error: "ADMIN_PIN no configurado" }, 500);
+    if (typeof pin !== "string" || !expected.some((e) => safeEqual(pin, e))) {
       await new Promise((r) => setTimeout(r, 1500)); // frena fuerza bruta
       return json({ error: "pin" }, 401);
     }

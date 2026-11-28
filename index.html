@@ -531,11 +531,6 @@
     <h4 style="margin-bottom:8px;">📦 Editar Preços e Descontos Ativos</h4>
     <div id="admin-product-list"></div>
 
-    <form onsubmit="event.preventDefault(); changePin();" style="background:#FAF6F0; padding:10px; border-radius:10px; border:1px solid var(--border); margin-top:12px;">
-      <h4>🔑 Alterar Senha Admin (Sincronizada)</h4>
-      <input type="password" id="new-pin" autocomplete="new-password" placeholder="Nova senha (mín. 4 dígitos)" style="padding:6px; margin-top:6px; border-radius:6px; border:1px solid #ccc;" />
-      <button type="submit" class="btn-sm btn-dark">Atualizar Senha</button>
-    </form>
   </div>
 </div>
 
@@ -549,10 +544,27 @@
   const PICKUP_URL = "https://maps.app.goo.gl/yPRcFQ6VnJp9qDMG7";
   const SITE_URL = "https://flordebaunilha.alastecno.com/";
   let currentLang = "pt";
-  let adminPin = "1234";
+  let adminSessionPin = ""; // se guarda solo en memoria tras validar contra el backend (secret ADMIN_PIN)
   let currentLogoBase64 = "";
   let pendingLogoBase64 = "";
   let productPhotos = {}; // { idProducto: dataURL }
+
+  async function adminCall(action, data) {
+    const res = await fetch(SUPABASE_URL + "/functions/v1/admin-api", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY },
+      body: JSON.stringify(Object.assign({ pin: adminSessionPin, action: action }, data || {}))
+    });
+    let out = {};
+    try { out = await res.json(); } catch (e) {}
+    if (res.status === 401) {
+      adminSessionPin = "";
+      closeAdmin();
+      throw new Error("Sessão expirada ou senha incorreta. Entre no Admin de novo.");
+    }
+    if (!res.ok) throw new Error(out.error || "erro");
+    return out;
+  }
 
   const FALLBACK_PRODUCTS = [
     { id: 1, cat: "donas", name_pt: "Rosquinha Artesanal Clássica", name_es: "Dona Artesanal Clásica", description: "Macia por dentro, sequinha e passada no açúcar • Tierna y azucarada", price_1: 3.00, price_3: 8.00, price_6: 15.00, price_12: 28.00 },
@@ -603,7 +615,6 @@
         const resCfg = await db.from("config").select("*");
         if (resCfg.data) {
           resCfg.data.forEach(function(row) {
-            if (row.clave === "admin_pin") adminPin = row.valor;
             if (row.clave === "logo_url") currentLogoBase64 = row.valor;
             if (row.clave && row.clave.indexOf("foto_") === 0 && row.valor) productPhotos[row.clave.slice(5)] = row.valor;
           });
@@ -613,7 +624,6 @@
       }
     } else {
       products = JSON.parse(localStorage.getItem("fb_products_v2")) || FALLBACK_PRODUCTS;
-      adminPin = localStorage.getItem("fb_admin_pin") || "1234";
       currentLogoBase64 = localStorage.getItem("fb_logo_url") || "";
       products.forEach(function(p) {
         const ph = localStorage.getItem("fb_photo_" + p.id);
@@ -663,22 +673,18 @@
       alert("Selecione primeiro uma imagem do seu PC ou celular.");
       return;
     }
+    try { await adminCall("save_logo", { valor: pendingLogoBase64 }); }
+    catch (e) { alert("Erro ao salvar logo: " + e.message); return; }
     currentLogoBase64 = pendingLogoBase64;
-    if (db) {
-      const res = await db.from("config").upsert({ clave: "logo_url", valor: currentLogoBase64 });
-      if (res.error) { alert("Erro ao salvar logo: " + res.error.message); return; }
-    } else {
-      localStorage.setItem("fb_logo_url", currentLogoBase64);
-    }
     applyLogoToHeader(currentLogoBase64);
     alert("Logotipo atualizado na nuvem com sucesso!");
   }
 
   async function removeLogoFromCloud() {
+    try { await adminCall("remove_logo"); }
+    catch (e) { alert("Erro ao remover logo: " + e.message); return; }
     currentLogoBase64 = "";
     pendingLogoBase64 = "";
-    if (db) await db.from("config").delete().eq("clave", "logo_url");
-    else localStorage.removeItem("fb_logo_url");
     applyLogoToHeader("");
     alert("Logotipo removido.");
   }
@@ -850,12 +856,8 @@
         canvas.height = Math.round(img.height * ratio);
         canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
-        if (db) {
-          const res = await db.from("config").upsert({ clave: "foto_" + p.id, valor: dataUrl });
-          if (res.error) { alert("Erro ao salvar foto: " + res.error.message); return; }
-        } else {
-          try { localStorage.setItem("fb_photo_" + p.id, dataUrl); } catch (err) { alert("Foto muito grande para salvar."); return; }
-        }
+        try { await adminCall("save_photo", { product_id: p.id, valor: dataUrl }); }
+        catch (err) { alert("Erro ao salvar foto: " + err.message); return; }
         productPhotos[p.id] = dataUrl;
         renderAdminList(); renderCatalog();
         alert("Foto salva!");
@@ -867,8 +869,8 @@
 
   async function removeProductPhoto(idx) {
     const p = products[idx];
-    if (db) await db.from("config").delete().eq("clave", "foto_" + p.id);
-    else localStorage.removeItem("fb_photo_" + p.id);
+    try { await adminCall("remove_photo", { product_id: p.id }); }
+    catch (err) { alert("Erro ao remover foto: " + err.message); return; }
     delete productPhotos[p.id];
     renderAdminList(); renderCatalog();
   }
@@ -917,11 +919,10 @@
   }
   async function loadOrders(forcePrompt) {
     const list = document.getElementById("orders-list");
-    let pin = "";
-    try { pin = localStorage.getItem("fb_orders_pin") || ""; } catch (e) {}
+    let pin = adminSessionPin;
     if (!pin || forcePrompt) {
-      pin = prompt("PIN dos pedidos:") || "";
-      if (!pin) { list.textContent = "PIN necessário."; return; }
+      pin = prompt("Senha Admin:") || "";
+      if (!pin) { list.textContent = "Senha necessária."; return; }
     }
     list.textContent = "Carregando…";
     try {
@@ -930,10 +931,10 @@
         headers: { "Content-Type": "application/json", "apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY },
         body: JSON.stringify({ pin: pin })
       });
-      if (res.status === 401) { try { localStorage.removeItem("fb_orders_pin"); } catch (e) {} list.innerHTML = 'PIN incorreto. <button type="button" class="btn-sm btn-dark" onclick="loadOrders(true)">Tentar de novo</button>'; return; }
+      if (res.status === 401) { list.innerHTML = 'Senha incorreta. <button type="button" class="btn-sm btn-dark" onclick="loadOrders(true)">Tentar de novo</button>'; return; }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "erro");
-      try { localStorage.setItem("fb_orders_pin", pin); } catch (e) {}
+      adminSessionPin = pin;
       ordersCache = data.pedidos || [];
       renderOrders();
     } catch (e) {
@@ -1144,16 +1145,21 @@
     window.open("https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(lines.join("\n")), "_blank");
   }
 
-  function openAdmin() {
+  async function openAdmin() {
     const entered = prompt("Senha Admin:");
-    if (entered === adminPin) {
+    if (entered === null || entered === "") return;
+    const prev = adminSessionPin;
+    adminSessionPin = entered;
+    try {
+      await adminCall("login");
       renderAdminList();
       document.getElementById("admin-modal").style.display = "block";
-    } else if (entered !== null) {
-      alert("Senha incorreta.");
+    } catch (e) {
+      adminSessionPin = prev;
+      alert(/Sess/.test(e.message) ? "Senha incorreta." : "Não foi possível validar a senha agora. Tente de novo.");
     }
   }
-  function closeAdmin() { document.getElementById("admin-modal").style.display = "none"; }
+  function closeAdmin() { document.getElementById("admin-modal").style.display = "none"; adminSessionPin = ""; }
 
   function renderAdminList() {
     const list = document.getElementById("admin-product-list");
@@ -1211,13 +1217,9 @@
       price_6: parseFloat(document.getElementById("ep6-" + idx).value) || null,
       price_12: parseFloat(document.getElementById("ep12-" + idx).value) || null
     };
+    try { await adminCall("update_product", { id: p.id, fields: updated }); }
+    catch (e) { alert("Erro: " + e.message); return; }
     Object.assign(products[idx], updated);
-    if (db) {
-      const res = await db.from("productos").update(updated).eq("id", p.id);
-      if (res.error) { alert("Erro: " + res.error.message); return; }
-    } else {
-      localStorage.setItem("fb_products_v2", JSON.stringify(products));
-    }
     renderAdminList(); renderCatalog(); updateCartBar();
     alert("Atualizado!");
   }
@@ -1239,25 +1241,14 @@
     };
     if (!newItem.name_pt || isNaN(newItem.price_1)) { alert("Preencha nome e preço unitário."); return; }
 
-    if (db) {
-      const res = await db.from("productos").insert([newItem]).select();
-      if (res.error) { alert("Erro: " + res.error.message); return; }
-      if (res.data && res.data[0]) {
-        products.push(res.data[0]);
-        if (pendingNewPhoto) {
-          const rf = await db.from("config").upsert({ clave: "foto_" + res.data[0].id, valor: pendingNewPhoto });
-          if (rf.error) alert("Produto salvo, mas erro ao salvar a foto: " + rf.error.message);
-          else productPhotos[res.data[0].id] = pendingNewPhoto;
-        }
+    try {
+      const out = await adminCall("add_product", { item: newItem, photo: pendingNewPhoto || undefined });
+      if (out.producto) {
+        products.push(out.producto);
+        if (pendingNewPhoto && !out.photo_error) productPhotos[out.producto.id] = pendingNewPhoto;
+        if (out.photo_error) alert("Produto salvo, mas erro ao salvar a foto: " + out.photo_error);
       }
-    } else {
-      newItem.id = Date.now();
-      products.push(newItem);
-      localStorage.setItem("fb_products_v2", JSON.stringify(products));
-      if (pendingNewPhoto) {
-        try { localStorage.setItem("fb_photo_" + newItem.id, pendingNewPhoto); productPhotos[newItem.id] = pendingNewPhoto; } catch (err) {}
-      }
-    }
+    } catch (e) { alert("Erro: " + e.message); return; }
     ["new-name-pt","new-name-es","new-desc","new-desc-es","new-p1","new-p3","new-p6","new-p12","new-photo"].forEach(function(id) {
       const el = document.getElementById(id); if (el) el.value = "";
     });
@@ -1270,29 +1261,11 @@
   async function deleteProduct(idx) {
     if (!confirm("Remover produto?")) return;
     const p = products[idx];
-    if (db) {
-      await db.from("productos").delete().eq("id", p.id);
-      await db.from("config").delete().eq("clave", "foto_" + p.id);
-    } else {
-      localStorage.removeItem("fb_photo_" + p.id);
-    }
+    try { await adminCall("delete_product", { id: p.id }); }
+    catch (e) { alert("Erro: " + e.message); return; }
     delete productPhotos[p.id];
     products.splice(idx, 1);
-    if (!db) localStorage.setItem("fb_products_v2", JSON.stringify(products));
     renderAdminList(); renderCatalog(); updateCartBar();
-  }
-
-  async function changePin() {
-    const np = document.getElementById("new-pin").value.trim();
-    if (np.length < 4) { alert("Mínimo 4 dígitos."); return; }
-    if (db) {
-      const res = await db.from("config").update({ valor: np }).eq("clave", "admin_pin");
-      if (res.error) { alert("Erro no Supabase: " + res.error.message); return; }
-    }
-    adminPin = np;
-    localStorage.setItem("fb_admin_pin", adminPin);
-    document.getElementById("new-pin").value = "";
-    alert("Senha alterada na nuvem com sucesso!");
   }
 
   initApp();
