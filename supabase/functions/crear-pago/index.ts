@@ -1,5 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+// Mientras exista el secret MP_ACCESS_TOKEN_TEST se usa el token de PRUEBA. Para cobrar de verdad: borrar ese secret.
+const MP_TOKEN = Deno.env.get("MP_ACCESS_TOKEN_TEST") ?? Deno.env.get("MP_ACCESS_TOKEN");
+
 const SITE_URL = "https://flordebaunilha.alastecno.com";
 const cors = {
   "Access-Control-Allow-Origin": SITE_URL,
@@ -50,7 +53,7 @@ Deno.serve(async (req) => {
     const mp = await fetch("https://api.mercadopago.com/v1/orders", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${Deno.env.get("MP_ACCESS_TOKEN")}`,
+        Authorization: `Bearer ${MP_TOKEN}`,
         "Content-Type": "application/json",
         "X-Idempotency-Key": pedido.id,
       },

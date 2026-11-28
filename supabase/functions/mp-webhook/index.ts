@@ -1,5 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+// Mientras exista el secret MP_ACCESS_TOKEN_TEST se usa el token de PRUEBA. Para cobrar de verdad: borrar ese secret.
+const MP_TOKEN = Deno.env.get("MP_ACCESS_TOKEN_TEST") ?? Deno.env.get("MP_ACCESS_TOKEN");
+
 // Desplegar con verify_jwt=false (lo llama Mercado Pago). Evento: "Order (Mercado Pago)".
 const enc = new TextEncoder();
 async function validSignature(req: Request, dataId: string) {
@@ -27,7 +30,7 @@ Deno.serve(async (req) => {
 
     // Nunca confiar en el body: consultar la orden real a MP
     const r = await fetch(`https://api.mercadopago.com/v1/orders/${orderId}`, {
-      headers: { Authorization: `Bearer ${Deno.env.get("MP_ACCESS_TOKEN")}` },
+      headers: { Authorization: `Bearer ${MP_TOKEN}` },
     });
     if (!r.ok) return new Response("mp error", { status: 502 }); // MP reintenta
     const order = await r.json();

@@ -172,13 +172,16 @@
     }
     .floating-bar {
       position: fixed; bottom: 0; left: 0; right: 0; background: var(--brown); color: #FFF;
-      padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px;
       box-shadow: 0 -4px 14px rgba(0,0,0,0.18); z-index: 100;
     }
     .wa-btn {
       background: var(--green); color: #FFF; border: none; padding: 9px 16px;
       border-radius: 24px; font-weight: 700; font-size: 0.92rem; cursor: pointer;
     }
+    .wa-btn:disabled { opacity: 0.3; filter: grayscale(0.7); cursor: not-allowed; }
+    .bar-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
+    .bar-info { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
     footer { text-align: center; padding: 24px 16px; font-size: 0.82rem; color: var(--brown-light); }
     .admin-trigger {
       background: none; border: 1px solid var(--border); color: var(--brown-light);
@@ -233,7 +236,7 @@
     /* ===== BADGE WHATSAPP 3D (flotante) ===== */
     .wa3d {
       --s: 66px;
-      position: fixed; right: 22px; bottom: 132px; z-index: 110;
+      position: fixed; right: 22px; bottom: calc(var(--bar-h, 110px) + 24px); z-index: 110;
       width: var(--s); height: var(--s); padding: 0; border: 0; background: none;
       perspective: 420px; cursor: pointer; display: block;
       -webkit-tap-highlight-color: transparent;
@@ -375,10 +378,11 @@
     </div>
     <div class="form-group">
       <label data-pt="Forma de Pagamento" data-es="Forma de Pago">Forma de Pagamento</label>
-      <select id="cust-payment">
-        <option value="Pix">Pix</option>
-        <option value="Cartão Débito/Crédito (Aproximação)">Cartão Débito/Crédito (Aproximação)</option>
-        <option value="Dinheiro / Efectivo">Dinheiro / Efectivo</option>
+      <select id="cust-payment" onchange="updatePayButtons()">
+        <option value="Pix">Pix (pagar agora)</option>
+        <option value="Cartão online (Mercado Pago)">Cartão online (pagar agora)</option>
+        <option value="Cartão Débito/Crédito (Aproximação)">Cartão Débito/Crédito (Aproximação) — pagar na retirada</option>
+        <option value="Dinheiro / Efectivo">Dinheiro / Efectivo — pagar na retirada</option>
       </select>
     </div>
     <div class="form-group">
@@ -409,15 +413,14 @@
   <span class="ticker" aria-hidden="true"><span class="track"><span class="grp"><span data-pt="Fale conosco" data-es="Hablá con nosotros">Fale conosco</span><span data-pt="Fale conosco" data-es="Hablá con nosotros">Fale conosco</span><span data-pt="Fale conosco" data-es="Hablá con nosotros">Fale conosco</span></span><span class="grp"><span data-pt="Fale conosco" data-es="Hablá con nosotros">Fale conosco</span><span data-pt="Fale conosco" data-es="Hablá con nosotros">Fale conosco</span><span data-pt="Fale conosco" data-es="Hablá con nosotros">Fale conosco</span></span></span></span>
 </button>
 
-<div class="floating-bar">
-  <div>
-    <div style="font-size: 0.78rem; opacity: 0.9;" id="cart-count">0 itens</div>
+<div class="floating-bar" id="floating-bar">
+  <div class="bar-info">
+    <div style="font-size: 0.85rem; opacity: 0.9;" id="cart-count">0 itens</div>
     <div style="font-size: 1.15rem; font-weight: 700;" id="cart-total">R$ 0,00</div>
   </div>
-  <div style="display:flex; flex-direction:column; gap:6px;">
-    <button type="button" class="wa-btn" style="background:#32bcad;" onclick="payWithPix()" data-pt="⚡ Pagar com Pix" data-es="⚡ Pagar con Pix">⚡ Pagar com Pix</button>
-    <button type="button" class="wa-btn" id="mp-btn" style="background:#009ee3;" onclick="payWithMercadoPago()" data-pt="💳 Pagar com cartão (Mercado Pago)" data-es="💳 Pagar con tarjeta (Mercado Pago)">💳 Pagar com cartão (Mercado Pago)</button>
-    <button type="button" class="wa-btn" onclick="sendWhatsAppOrder()" data-pt="📲 Enviar Pedido no WhatsApp" data-es="📲 Enviar Pedido por WhatsApp">📲 Enviar Pedido no WhatsApp</button>
+  <div class="bar-btns">
+    <button type="button" class="wa-btn" id="btn-pay" style="background:#009ee3;" onclick="payNow()">💳 Pagar</button>
+    <button type="button" class="wa-btn" id="btn-wa" onclick="sendWhatsAppOrder()" data-pt="📲 Enviar Pedido no WhatsApp" data-es="📲 Enviar Pedido por WhatsApp">📲 Enviar Pedido no WhatsApp</button>
   </div>
 </div>
 
@@ -599,6 +602,7 @@
     applyLogoToHeader(currentLogoBase64);
     renderCatalog();
     updateCartBar();
+    if (typeof updatePayButtons === "function") updatePayButtons();
   }
 
   function previewLogoFile(event) {
@@ -937,10 +941,36 @@
     else prompt("Pix copia e cola:", currentPixCode);
   }
   function pixPaidSend() {
-    document.getElementById("cust-payment").value = "Pix";
     closePix();
     sendWhatsAppOrder();
   }
+
+  // Habilita solo el botón que corresponde a la forma de pago elegida
+  function updatePayButtons() {
+    const v = document.getElementById("cust-payment").value;
+    const pt = currentLang === "pt";
+    const pay = document.getElementById("btn-pay");
+    const isPix = (v === "Pix"), isCard = (v === "Cartão online (Mercado Pago)");
+    pay.disabled = !(isPix || isCard);
+    pay.style.background = isPix ? "#32bcad" : "#009ee3";
+    pay.textContent = isPix ? (pt ? "⚡ Pagar com Pix" : "⚡ Pagar con Pix")
+      : isCard ? (pt ? "💳 Pagar com cartão" : "💳 Pagar con tarjeta")
+      : (pt ? "💳 Pagar online" : "💳 Pagar online");
+    document.getElementById("btn-wa").disabled = (isPix || isCard);
+  }
+  function payNow() {
+    const v = document.getElementById("cust-payment").value;
+    if (v === "Pix") payWithPix();
+    else if (v === "Cartão online (Mercado Pago)") payWithMercadoPago();
+  }
+  (function fitBarPadding() {
+    const bar = document.getElementById("floating-bar");
+    const apply = function() { document.body.style.paddingBottom = (bar.offsetHeight + 16) + "px"; document.documentElement.style.setProperty("--bar-h", bar.offsetHeight + "px"); };
+    if (window.ResizeObserver) new ResizeObserver(apply).observe(bar);
+    window.addEventListener("resize", apply);
+    updatePayButtons();
+    apply();
+  })();
 
   async function payWithMercadoPago() {
     const selected = products.filter(function(p) { return (cart[p.id] || 0) > 0; });
@@ -953,7 +983,7 @@
       document.getElementById("checkout-section").scrollIntoView({ behavior: "smooth" });
       return;
     }
-    const btn = document.getElementById("mp-btn");
+    const btn = document.getElementById("btn-pay");
     btn.disabled = true;
     try {
       const res = await fetch(SUPABASE_URL + "/functions/v1/crear-pago", {
