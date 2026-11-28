@@ -424,6 +424,25 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="orders-modal" style="z-index:400;" onclick="if(event.target===this) closeOrders()">
+  <div class="modal-content">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
+      <h3>💳 Pedidos online</h3>
+      <div>
+        <button type="button" class="btn-sm btn-dark" onclick="loadOrders()">🔄 Atualizar</button>
+        <button type="button" class="btn-sm btn-red" onclick="closeOrders()">Fechar ✕</button>
+      </div>
+    </div>
+    <div id="orders-summary" style="font-size:0.88rem; margin-bottom:10px; color:var(--brown-light);"></div>
+    <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
+      <button type="button" class="btn-sm btn-dark" id="of-pagado" onclick="setOrderFilter('pagado')">✅ Pagos</button>
+      <button type="button" class="btn-sm btn-dark" id="of-todos" onclick="setOrderFilter('todos')" style="opacity:.6;">Todos</button>
+    </div>
+    <div id="orders-list">Carregando…</div>
+    <p style="font-size:0.75rem; color:var(--brown-light); margin-top:10px;">Aqui aparecem os pagamentos com cartão (Mercado Pago). Pagamentos por Pix não são registrados no site: confira no Mercado Pago.</p>
+  </div>
+</div>
+
 <div class="share-overlay" id="pix-modal" onclick="if(event.target===this) closePix()">
   <div class="share-card" style="max-width:360px;">
     <h3 data-pt="⚡ Pagar com Pix" data-es="⚡ Pagar con Pix">⚡ Pagar com Pix</h3>
@@ -461,6 +480,8 @@
       <h3>⚙️ Painel Administrador</h3>
       <button type="button" class="btn-sm btn-red" onclick="closeAdmin()">Fechar ✕</button>
     </div>
+
+    <button type="button" class="btn-sm btn-dark" style="width:100%; padding:11px; font-size:0.95rem; margin-bottom:14px;" onclick="openOrders()">💳 Pedidos online (pagamentos)</button>
 
     <div style="background:#FAF6F0; padding:12px; border-radius:10px; border:1px solid var(--gold); margin-bottom:14px;">
       <h4 style="margin-bottom:6px;">🖼️ Logotipo da Página (Sincronizado na Nuvem)</h4>
@@ -878,6 +899,75 @@
     });
     document.getElementById("cart-count").textContent = totalItems + (currentLang === "pt" ? " itens selecionados" : " ítems seleccionados");
     document.getElementById("cart-total").textContent = formatBRL(totalPrice);
+  }
+
+  // --- Pedidos online (panel admin) ---
+  let ordersCache = [], orderFilter = "pagado";
+  function escHtml(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function(c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function closeOrders() { document.getElementById("orders-modal").style.display = "none"; }
+  function openOrders() {
+    document.getElementById("orders-modal").style.display = "block";
+    loadOrders();
+  }
+  function setOrderFilter(f) {
+    orderFilter = f;
+    document.getElementById("of-pagado").style.opacity = f === "pagado" ? "1" : ".6";
+    document.getElementById("of-todos").style.opacity = f === "todos" ? "1" : ".6";
+    renderOrders();
+  }
+  async function loadOrders(forcePrompt) {
+    const list = document.getElementById("orders-list");
+    let pin = "";
+    try { pin = localStorage.getItem("fb_orders_pin") || ""; } catch (e) {}
+    if (!pin || forcePrompt) {
+      pin = prompt("PIN dos pedidos:") || "";
+      if (!pin) { list.textContent = "PIN necessário."; return; }
+    }
+    list.textContent = "Carregando…";
+    try {
+      const res = await fetch(SUPABASE_URL + "/functions/v1/listar-pedidos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY },
+        body: JSON.stringify({ pin: pin })
+      });
+      if (res.status === 401) { try { localStorage.removeItem("fb_orders_pin"); } catch (e) {} list.innerHTML = 'PIN incorreto. <button type="button" class="btn-sm btn-dark" onclick="loadOrders(true)">Tentar de novo</button>'; return; }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "erro");
+      try { localStorage.setItem("fb_orders_pin", pin); } catch (e) {}
+      ordersCache = data.pedidos || [];
+      renderOrders();
+    } catch (e) {
+      list.textContent = "Não foi possível carregar os pedidos.";
+    }
+  }
+  function waLinkFor(o) {
+    let d = String(o.telefono || "").replace(/\D/g, "").replace(/^0+/, "");
+    if (!d) return "";
+    if (!(d.indexOf("55") === 0 && d.length >= 12)) d = "55" + d;
+    const msg = "Olá " + o.nombre + "! Recebemos seu pagamento de " + formatBRL(o.total) + " na Flor de Baunilha. Seu pedido está confirmado. 🌸";
+    return "https://wa.me/" + d + "?text=" + encodeURIComponent(msg);
+  }
+  function renderOrders() {
+    const list = document.getElementById("orders-list");
+    const paid = ordersCache.filter(function(o) { return o.status === "pagado"; });
+    const sum = paid.reduce(function(a, o) { return a + Number(o.total); }, 0);
+    document.getElementById("orders-summary").textContent = paid.length + " pedido(s) pago(s) • " + formatBRL(sum);
+    const rows = orderFilter === "pagado" ? paid : ordersCache;
+    if (!rows.length) { list.textContent = orderFilter === "pagado" ? "Nenhum pagamento ainda." : "Nenhum pedido."; return; }
+    const label = { pagado: "✅ Pago", pendiente: "⏳ Aguardando pagamento", rechazado: "❌ Recusado", cancelado: "🚫 Cancelado" };
+    list.innerHTML = rows.map(function(o) {
+      const when = new Date(o.created_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+      const items = (o.items || []).map(function(i) { return escHtml(i.qty + "x " + i.name); }).join("<br>");
+      const wa = o.status === "pagado" ? waLinkFor(o) : "";
+      return '<div class="admin-item">' +
+        '<div style="display:flex; justify-content:space-between; gap:8px;"><strong>' + escHtml(o.nombre) + '</strong><strong>' + formatBRL(o.total) + '</strong></div>' +
+        '<div style="font-size:0.8rem; color:var(--brown-light);">' + when + ' • ' + (label[o.status] || escHtml(o.status)) + '</div>' +
+        '<div style="font-size:0.85rem; margin-top:6px;">' + items + '</div>' +
+        (o.notas ? '<div style="font-size:0.8rem; margin-top:4px;">📝 ' + escHtml(o.notas) + '</div>' : '') +
+        '<div style="font-size:0.8rem; margin-top:4px;">📱 ' + escHtml(o.telefono) + '</div>' +
+        (wa ? '<a class="btn-sm btn-dark" style="display:inline-block; text-decoration:none; margin-top:6px;" target="_blank" rel="noopener" href="' + wa + '">💬 Avisar cliente no WhatsApp</a>' : '') +
+        '</div>';
+    }).join("");
   }
 
   // --- Pix estático (BR Code) com valor: o dinheiro cai direto na conta Mercado Pago ---
