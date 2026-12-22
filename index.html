@@ -228,7 +228,7 @@
     /* ===== BADGE WHATSAPP 3D (flotante) ===== */
     .wa3d {
       --s: 66px;
-      position: fixed; right: 22px; bottom: calc(var(--bar-h, 110px) + 24px); z-index: 110;
+      position: fixed; right: 22px; bottom: calc(var(--bar-h, 110px) + 64px); z-index: 110;
       width: var(--s); height: var(--s); padding: 0; border: 0; background: none;
       perspective: 420px; cursor: pointer; display: block;
       -webkit-tap-highlight-color: transparent;
@@ -363,6 +363,10 @@
     <div class="form-group">
       <label data-pt="Seu WhatsApp / Telefone *" data-es="Tu WhatsApp / Teléfono *">Seu WhatsApp / Telefone *</label>
       <input type="tel" id="cust-phone" placeholder="Ex: (48) 9 9999-9999" />
+    </div>
+    <div class="form-group">
+      <label data-pt="Seu Endereço (somente para entrega)" data-es="Tu Dirección (solo para entrega)">Seu Endereço (somente para entrega)</label>
+      <input type="text" id="cust-address" placeholder="Ex: Rua, número, bairro" />
     </div>
     <div class="form-group">
       <label data-pt="Retirar por:" data-es="Retirar por:">Retirar por:</label>
@@ -1072,7 +1076,7 @@
       const res = await fetch(SUPABASE_URL + "/functions/v1/crear-pago", {
         method: "POST",
         headers: { "Content-Type": "application/json", "apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY },
-        body: JSON.stringify({ name: name, phone: phone, notes: notes, items: selected.map(function(p) { return { id: p.id, qty: cart[p.id] }; }) })
+        body: JSON.stringify({ name: name, phone: phone, notes: [document.getElementById("cust-address").value.trim() && "Entrega (a confirmar): " + document.getElementById("cust-address").value.trim(), notes].filter(Boolean).join(" | "), items: selected.map(function(p) { return { id: p.id, qty: cart[p.id] }; }) })
       });
       const data = await res.json();
       if (!res.ok || !data.init_point) throw new Error(data.error || "erro");
@@ -1105,6 +1109,7 @@
     const phone = document.getElementById("cust-phone").value.trim();
     const payment = document.getElementById("cust-payment").value;
     const notes = document.getElementById("cust-notes").value.trim();
+    const address = document.getElementById("cust-address").value.trim();
 
     if (!name || !phone) {
       alert(currentLang === "pt" ? "Preencha seu Nome e Telefone." : "Completá tu Nombre y Teléfono.");
@@ -1118,7 +1123,7 @@
       "",
       "👤 *Cliente:* " + name,
       "📱 *Telefone:* " + phone,
-      "📍 *Retirar por:* " + PICKUP_URL,
+      address ? "🛵 *Entrega (a confirmar):* " + address : "📍 *Retirar por:* " + PICKUP_URL,
       "💳 *Pagamento:* " + payment
     ];
     if (notes) lines.push("📝 *Obs:* " + notes);
