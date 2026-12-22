@@ -497,14 +497,20 @@
     </div>
 
     <div style="background:#FAF6F0; padding:12px; border-radius:10px; border:1px solid var(--gold); margin-bottom:14px;">
+      <h4 style="margin-bottom:8px;">🗂️ Categorias</h4>
+      <div id="admin-cat-list" style="margin-bottom:10px;"></div>
+      <div class="form-group"><label>Emoji</label><input type="text" id="cat-emoji" placeholder="🍪" maxlength="8" /></div>
+      <div class="form-group"><label>Nome (Português)</label><input type="text" id="cat-pt" /></div>
+      <div class="form-group"><label>Nombre (Español)</label><input type="text" id="cat-es" /></div>
+      <label style="display:block; margin-bottom:8px; font-size:0.85rem;"><input type="checkbox" id="cat-enc" /> Só por encomenda (sem preço, botão "Pedir informações")</label>
+      <button type="button" class="btn-sm btn-dark" onclick="addCategory()">Criar categoria</button>
+    </div>
+
+    <div style="background:#FAF6F0; padding:12px; border-radius:10px; border:1px solid var(--gold); margin-bottom:14px;">
       <h4 style="margin-bottom:8px;">➕ Novo Produto com Descontos por Quantidade</h4>
       <div class="form-group">
         <label>Categoria</label>
-        <select id="new-cat">
-          <option value="donas">🍩 Rosquinhas / Donas</option>
-          <option value="panes">🥖 Pães Artesanais Salgados</option>
-          <option value="tortas">🎂 Bolos e Tortas por Encomenda</option>
-        </select>
+        <select id="new-cat"></select>
       </div>
       <div class="form-group"><label>Nome (Português)</label><input type="text" id="new-name-pt" /></div>
       <div class="form-group"><label>Nombre (Español)</label><input type="text" id="new-name-es" /></div>
@@ -572,6 +578,12 @@
   ];
 
   let products = [];
+  let categories = [
+    { slug: "donas", emoji: "🍩", name_pt: "Rosquinhas / Donas Artesanais", name_es: "Donas Artesanales" },
+    { slug: "panes", emoji: "🥖", name_pt: "Pães Artesanais Salgados", name_es: "Panes Artesanales Salados" },
+    { slug: "bolos", emoji: "🍰", name_pt: "Bolos e Tortas", name_es: "Tortas y Pasteles" },
+    { slug: "tortas", emoji: "🎂", name_pt: "Bolos e Tortas por Encomenda", name_es: "Tortas por Encargo", encomenda: true }
+  ];
   let cart = {};
 
   function formatBRL(val) {
@@ -607,6 +619,9 @@
       try {
         const resProd = await db.from("productos").select("*").eq("activo", true).order("id", { ascending: true });
         products = (!resProd.error && resProd.data && resProd.data.length > 0) ? resProd.data : FALLBACK_PRODUCTS;
+
+        const resCat = await db.from("categorias").select("*").order("orden");
+        if (resCat.data && resCat.data.length) categories = resCat.data;
 
         const resCfg = await db.from("config").select("*");
         if (resCfg.data) {
@@ -698,16 +713,11 @@
 
   function renderCatalog() {
     const container = document.getElementById("catalog-container");
-    const categories = [
-      { key: "donas", title_pt: "🍩 Rosquinhas / Donas Artesanais", title_es: "🍩 Donas Artesanales" },
-      { key: "panes", title_pt: "🥖 Pães Artesanais Salgados", title_es: "🥖 Panes Artesanales Salados" },
-      { key: "tortas", title_pt: "🎂 Bolos e Tortas por Encomenda", title_es: "🎂 Tortas por Encargo" }
-    ];
-
+    
     container.innerHTML = "";
     categories.forEach(function(cat) {
-      let items = products.filter(function(p) { return p.cat === cat.key; });
-      if (cat.key === "tortas") {
+      let items = products.filter(function(p) { return p.cat === cat.slug; });
+      if (cat.encomenda) {
         // "Peça cardápio" é o item padrão: só aparece se não houver outros produtos em tortas
         const isPlaceholder = function(p) {
           return String(p.name_pt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().indexOf("peca cardapio") !== -1;
@@ -719,7 +729,7 @@
 
       const h2 = document.createElement("h2");
       h2.className = "cat-title";
-      h2.textContent = currentLang === "pt" ? cat.title_pt : cat.title_es;
+      h2.textContent = cat.emoji + " " + (currentLang === "pt" ? cat.name_pt : cat.name_es);
       container.appendChild(h2);
 
       items.forEach(function(item) {
@@ -744,7 +754,7 @@
           ? '<img class="product-photo" src="' + productPhotos[item.id] + '" alt="' + itemName.replace(/"/g, "&quot;") + '" loading="lazy" onclick="openPhoto(' + item.id + ')" />'
           : '';
 
-        if (item.cat === "tortas") {
+        if (cat.encomenda) {
           card.innerHTML =
             photoHtml +
             '<div class="product-info">' +
@@ -874,11 +884,13 @@
   function askCakeInfo(id) {
     const item = products.find(function(p) { return p.id === id; });
     const isPt = currentLang === "pt";
+    const cat = categories.find(function(c) { return item && c.slug === item.cat; });
+    const catName = cat ? (isPt ? cat.name_pt : cat.name_es) : "";
     const name = item ? (isPt ? item.name_pt : item.name_es) : "";
     const hasName = name && name.toLowerCase().indexOf("peça cardápio") === -1 && name.toLowerCase().indexOf("pe\u00e7a card") === -1;
     const msg = isPt
-      ? "Olá! Vim pelo site da Flor de Baunilha e gostaria de mais informações sobre os bolos e tortas por encomenda (sabores, tamanhos, valores e prazos)." + (hasName ? " Item: " + name + "." : "")
-      : "¡Hola! Vengo del sitio de Flor de Baunilha y me gustaría recibir más información sobre las tortas y bolos por encargo (sabores, tamaños, precios y plazos)." + (hasName ? " Producto: " + name + "." : "");
+      ? "Olá! Vim pelo site da Flor de Baunilha e gostaria de mais informações sobre " + catName + " (sabores, tamanhos, valores e prazos)." + (hasName ? " Item: " + name + "." : "")
+      : "¡Hola! Vengo del sitio de Flor de Baunilha y me gustaría recibir más información sobre " + catName + " (sabores, tamaños, precios y plazos)." + (hasName ? " Producto: " + name + "." : "");
     window.open("https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(msg), "_blank");
   }
 
@@ -1158,7 +1170,45 @@
   }
   function closeAdmin() { document.getElementById("admin-modal").style.display = "none"; adminSessionPin = ""; }
 
+  function catOptions(sel) {
+    return categories.map(function(c) {
+      return '<option value="' + escHtml(c.slug) + '"' + (c.slug === sel ? ' selected' : '') + '>' + escHtml(c.emoji + " " + c.name_pt) + '</option>';
+    }).join("");
+  }
+
+  function renderAdminCats() {
+    const sel = document.getElementById("new-cat");
+    sel.innerHTML = catOptions(sel.value);
+    document.getElementById("admin-cat-list").innerHTML = categories.map(function(c) {
+      return '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;"><span>' + escHtml(c.emoji + " " + c.name_pt) + '</span>' +
+        '<button type="button" class="btn-sm btn-red" onclick="deleteCategory(\'' + escHtml(c.slug) + '\')">Remover</button></div>';
+    }).join("");
+  }
+
+  async function addCategory() {
+    const val = function(id) { return document.getElementById(id).value.trim(); };
+    if (!val("cat-pt")) { alert("Escreva o nome da categoria."); return; }
+    try {
+      const out = await adminCall("add_category", { emoji: val("cat-emoji"), name_pt: val("cat-pt"), name_es: val("cat-es"), encomenda: document.getElementById("cat-enc").checked });
+      categories.push(out.categoria);
+    } catch (e) { alert("Erro: " + e.message); return; }
+    ["cat-emoji", "cat-pt", "cat-es"].forEach(function(id) { document.getElementById(id).value = ""; });
+    document.getElementById("cat-enc").checked = false;
+    renderAdminList(); renderCatalog();
+    alert("Categoria criada!");
+  }
+
+  async function deleteCategory(slug) {
+    if (products.some(function(p) { return p.cat === slug; })) { alert("Essa categoria tem produtos. Mude-os de categoria ou remova-os antes."); return; }
+    if (!confirm("Remover categoria?")) return;
+    try { await adminCall("delete_category", { slug: slug }); }
+    catch (e) { alert("Erro: " + e.message); return; }
+    categories = categories.filter(function(c) { return c.slug !== slug; });
+    renderAdminList(); renderCatalog();
+  }
+
   function renderAdminList() {
+    renderAdminCats();
     const list = document.getElementById("admin-product-list");
     list.innerHTML = "";
     products.forEach(function(p, idx) {
@@ -1166,6 +1216,7 @@
       div.className = "admin-item";
       div.innerHTML =
         '<strong>' + String(p.name_pt || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</strong>' +
+        '<div style="margin-top:6px;"><small>Categoria</small><select id="ecat-' + idx + '" style="width:100%; padding:4px;">' + catOptions(p.cat) + '</select></div>' +
         '<div style="margin-top:6px;"><small>Nome (Português)</small>' +
           '<input type="text" id="enamept-' + idx + '" style="width:100%; padding:4px;" /></div>' +
         '<div style="margin-top:6px;"><small>Nombre (Español)</small>' +
@@ -1202,6 +1253,7 @@
     const nameEs = document.getElementById("enamees-" + idx).value.trim();
     if (!namePt) { alert("O nome (Português) não pode ficar vazio."); return; }
     const updated = {
+      cat: document.getElementById("ecat-" + idx).value,
       name_pt: namePt,
       name_es: nameEs || namePt,
       description: (function() {
